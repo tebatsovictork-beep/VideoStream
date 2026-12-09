@@ -1,0 +1,71 @@
+<!-- FILE 1: !DOCTYPE html.txt -->
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <!-- Security measure: only send the domain name when requesting images/videos from other sites -->
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+    <title>STREAM player</title>
+    <style>
+        /* Make the video player fill the entire screen and hide any scrollbars */
+        html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
+        #player { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+    </style>
+    <script>
+        // A "State" object that holds all the current info about the video (Java will read this later)
+        var S = { ready: false, state: -2, time: 0, dur: 0, vol: 80, muted: false, err: '' };
+        var P = null;
+        // Look at the web address to find the YouTube video ID (e.g., extracts "abc123" from "...?v=abc123")
+        var m = /[?&]v=([A-Za-z0-9_-]+)/.exec(location.search);
+        var VID = m ? m[1] : '';
+
+        // This function is automatically called by YouTube when their player is ready
+        function onYouTubeIframeAPIReady()
+        {
+            try
+            {
+                // Create the actual YouTube video player
+                P = new YT.Player('player', {
+                    width: '100%', height: '100%', videoId: VID,
+                    // Settings to hide YouTube's own controls and branding, and turn on autoplay
+                    playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, rel: 0, modestbranding: 1,
+                        iv_load_policy: 3, playsinline: 1, enablejsapi: 1, origin: location.origin },
+                    events: {
+                        // When video is ready, mark it as ready and try to play it
+                        onReady: function (e) { S.ready = true; try { e.target.playVideo(); } catch (x) {} },
+                        // Whenever the video plays/pauses/buffers, update our State object
+                        onStateChange: function (e) { S.state = e.data; },
+                        // If something goes wrong, save the error code
+                        onError: function (e) { S.err = 'YT' + e.data; }
+                    }
+                });
+            } catch (x) { S.err = 'JS:' + x; } // Catch any JavaScript errors
+        }
+
+        // ---- commands called from Java -------------------------------------------------------
+        // These are simple commands that the Java code can trigger
+        function streamPlay()      { if (P && S.ready) P.playVideo(); }
+        function streamPause()     { if (P && S.ready) P.pauseVideo(); }
+        function streamSeek(t)     { if (P && S.ready) P.seekTo(t, true); } // Jump to a specific time
+        function streamVolume(v)   { if (P && S.ready) P.setVolume(v); }
+        function streamMute(on)    { if (P && S.ready) { if (on) P.mute(); else P.unMute(); } }
+
+        // ---- snapshot read by Java every 250 ms: ready|state|time|duration|volume|muted|error ---
+        // Java calls this function constantly to get an update on what the video is doing
+        function streamState()
+        {
+            if (P && S.ready) {
+                try { S.time = P.getCurrentTime(); S.dur = P.getDuration(); S.vol = P.getVolume(); S.muted = P.isMuted(); } catch (x) {}
+            }
+            // Return all the current numbers as one long string, separated by pipes (|)
+            return [S.ready ? 1 : 0, S.state, S.time, S.dur, S.vol, S.muted ? 1 : 0, S.err].join('|');
+        }
+    </script>
+</head>
+<body>
+<!-- The empty box where the video will appear -->
+<div id="player"></div>
+<!-- Load YouTube's API code. If it fails to load, set an error in the State object. -->
+<script src="https://www.youtube.com/iframe_api" onerror="S.err='NET'"></script>
+</body>
+</html>
